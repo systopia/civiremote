@@ -320,7 +320,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
    */
   public function getDependencies(array &$field, array &$form, FormStateInterface $form_state) {
     $field_name = $field['#name'];
-    $fields = $form_state->get('fields');
+    $fields = $this->fields;
     $dependent_fields = [];
     if (isset($fields[$field_name])) {
       if (!empty($dependencies = $fields[$field_name]['dependencies'])) {
@@ -355,7 +355,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
   public function applyDependencies(array &$field, array &$form, FormStateInterface $form_state) {
     $field_name = $field['#name'];
     $field_value = $form_state->getValue($field_name) ?: $field['#default_value'] ?? '';
-    $fields = $form_state->get('fields');
+    $fields = $this->fields;
     $dependent_fields = [];
     if (isset($fields[$field_name])) {
       if (!empty($dependencies = $fields[$field_name]['dependencies'])) {
@@ -366,7 +366,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
           $dependent_group = &NestedArray::getValue($form, $dependent_group_parents);
           $dependent_field = &$dependent_group[$dependent_field_name];
           $dependent_fields[$dependent_field_name] = &$dependent_field;
-          if (!$dependent_field_options = $form_state->get('fields')[$dependent_field_name]['options']) {
+          if (!$dependent_field_options = $this->fields[$dependent_field_name]['options']) {
             throw new Exception("Dependent field {$dependent_field_name} not found in form definition.");
           }
 
@@ -443,11 +443,16 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
       if ($this->hasFields()) {
         // Generic form step, can be replaced in implementations.
         $steps[] = 'form';
-        if ($event->is_confirm_enabled) {
-          // Confirmation step, right before final submission.
-          $steps[] = 'confirm';
-        }
       }
+
+      if (
+        $event->is_confirm_enabled
+        && ($this->hasFields() || !$event->is_skip_confirm_for_forms_without_fields)
+      ) {
+        // Confirmation step, right before final submission.
+        $steps[] = 'confirm';
+      }
+
       // Thank you step, right after final submission.
       $steps[] = 'thankyou';
 
@@ -455,6 +460,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
       // Initialize with first step.
       $form_state->set('step', 0);
     }
+
     $step = $form_state->get('step');
     $steps = $form_state->get('steps');
 
@@ -473,7 +479,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
     }
 
     if ($step !== array_search('thankyou', $steps) || ['thankyou'] === $steps) {
-      // Show messages returned by the API.
+      // Show messages returned by the API, if not in thankyou step or thankyou is the only step.
       if (!empty($this->messages)) {
         Utils::setMessages($this->messages);
       }
@@ -531,13 +537,9 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
       ];
     }
 
-    // Fetch fields from RemoteEvent.get_form API when no specific
-    // implementation is present.
-    $form_state->set('fields', $this->fields);
-
     $unselect_radios = [];
 
-    foreach ($form_state->get('fields') as $field_name => $field) {
+    foreach ($this->fields as $field_name => $field) {
       // Build hierarchy and retrieve the parent fieldset (or the form itself).
       $group_parents = $this->groupParents($field_name);
       $group = &NestedArray::getValue($form, $group_parents);
@@ -709,7 +711,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
     }
 
     // Collapse fieldsets with more than 10 children.
-    foreach ($form_state->get('fields') as $field_name => $field) {
+    foreach ($this->fields as $field_name => $field) {
       // Build hierarchy and retrieve the parent fieldset (or the form itself).
       $group_parents = $this->groupParents($field_name);
       $field_exists = NULL;
@@ -744,7 +746,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
             ];
 
             // Do not make the dependent field always required; validation depends on API validation.
-            if (!empty($form_state->get('fields')[$field_name]['required'])) {
+            if (!empty($this->fields[$field_name]['required'])) {
               $field_group[$field_name]['#required'] = FALSE;
               $field_group[$field_name]['#states']['required'] = [
                 [':input[name="' . $dependency['dependee_field'] . '"]' => ['value' => $dependency['dependee_value']]]
@@ -840,7 +842,7 @@ class RegisterForm extends FormBase implements RegisterFormInterface {
 
     // Show summary.
 
-    $fields = $form_state->get('fields');
+    $fields = $this->fields;
     foreach ($fields as $field_name => $field) {
       // Build hierarchy and retrieve the parent fieldset (or the form itself).
       $group_parents = $this->groupParents($field_name);
